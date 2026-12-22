@@ -1,8 +1,8 @@
 import {MAX_R,MAX_Y,RING,ROUNDS,clamp,azimuth,polar,randomTarget,topPick,heightPick,score,formatDirection} from "./core.mjs";
 const $=id=>document.getElementById(id);let context,master,buffer,active=null,serial=0,mode="easy",target=null,guessTop=null,guessY=null,history=[],plays=0,answered=false,round=0,playing=false;
 const practice={left:{x:-2.8,y:0,z:0},right:{x:2.8,y:0,z:0},front:{x:0,y:0,z:-2.8},back:{x:0,y:0,z:2.8},up:{x:0,y:2,z:-2.3},down:{x:0,y:-2,z:-2.3}};
-function stopAudio(){serial++;if(active){try{active.stop()}catch{}active=null}playing=false;setReplay()}
-function setReplay(){ $("playIcon").textContent=playing?"●":"▶";$("playLabel").textContent=playing?"再生中・押すと停止":"音を鳴らす"; }
+function stopAudio(){serial++;const wasPlaying=playing;if(active){try{active.stop()}catch{}active=null}playing=false;setReplay();if(wasPlaying&&!$("game").hidden)$("gameStatus").textContent=answered?"正解を2つの図で確認しましょう。":"音声を停止しました。聞き直せます。"}
+function setReplay(){ $("playIcon").textContent=playing?"●":"▶";$("playLabel").textContent=playing?"再生中・押すと停止":answered?"正解の音を聞き直す":"音を鳴らす"; }
 async function ensureAudio(){
  if(!context){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("このブラウザはWeb Audioに対応していません");
  context=new C();master=context.createGain();master.gain.value=Number($("volume").value)/100;master.connect(context.destination);
@@ -30,13 +30,13 @@ async function playAt(p,game=false){
  if(panner.positionX){panner.positionX.value=p.x;panner.positionY.value=p.y;panner.positionZ.value=p.z;}else panner.setPosition(p.x,p.y,p.z);
  filter.type="highpass";filter.frequency.value=280;source.buffer=buffer;source.connect(filter);filter.connect(panner);panner.connect(master);
  active=source;playing=true;setReplay();
- source.onended=()=>{try{source.disconnect();filter.disconnect();panner.disconnect()}catch{}if(active===source){active=null;playing=false;setReplay()}};
+ source.onended=()=>{try{source.disconnect();filter.disconnect();panner.disconnect()}catch{}if(active===source){active=null;playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=game?"再生終了。聞き直しできます。":"練習音の再生終了。"}};
  source.start();if(game){plays++;$("plays").textContent=plays;$("gameStatus").textContent="HRTFステレオ音声を再生中";}else $("audioStatus").textContent="練習音を再生しました";
  }catch(err){if(token===serial){playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=err.message||"音声を再生できません";}}
 }
 function svgPos(x,z){return {cx:160+27*x,cy:160+27*z}}
 function sidePos(z,y){return {cx:160-27*z,cy:160-45*y}}
-function mark(el,point,cls){if(!point){el.innerHTML="";return}const {cx,cy}=point;el.innerHTML='<circle cx="'+cx+'" cy="'+cy+'" r="9" class="'+cls+'"/><circle cx="'+cx+'" cy="'+cy+'" r="3" fill="#0b1720"/>'}
+function mark(el,point,cls){if(!point){el.innerHTML="";return}const {cx,cy}=point;el.innerHTML='<circle cx="'+cx+'" cy="'+cy+'" r="'+(cls==="markanswer"?12:7)+'" class="'+cls+'"/><circle cx="'+cx+'" cy="'+cy+'" r="3" fill="#0b1720"/>'}
 function mapPoint(svg,event){const p=svg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
 function selectTop(x,z){if(answered||!target)return;const p=topPick(x,z,mode);if(p){guessTop=p;renderGuess()}}
 function selectY(y){if(answered||!target)return;guessY=heightPick(y,mode);renderGuess()}
