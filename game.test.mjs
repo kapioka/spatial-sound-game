@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 test("mock game integration 10 rounds, orientation reset, sample loops and real coordinates",async()=>{
- const els=new Map();const el=id=>{if(!els.has(id)){const obj={id,value:id==="mode"?"easy":id==="soundMode"?"real":20,hidden:id==="game",style:{},classList:{toggle(){}},listeners:{},attrs:{},addEventListener(n,f){this.listeners[n]=f},setAttribute(n,v){this.attrs[n]=v},scrollIntoView(){},querySelectorAll(){return this.buttons||[]}};if(id.endsWith("Yaw"))obj.buttons=[-30,0,30].map(y=>({dataset:{yaw:String(y)},attrs:{},setAttribute(n,v){this.attrs[n]=v}}));els.set(id,obj)}return els.get(id)};
+ const els=new Map();const el=id=>{if(!els.has(id)){const obj={id,value:id==="mode"?"easy":id==="soundMode"?"real":id==="hrtfModel"?"standard":20,selectedOptions:[{textContent:"標準"}],hidden:id==="game",style:{},classList:{toggle(){}},listeners:{},attrs:{},addEventListener(n,f){this.listeners[n]=f},setAttribute(n,v){this.attrs[n]=v},scrollIntoView(){},querySelectorAll(){return this.buttons||[]}};if(id.endsWith("Yaw"))obj.buttons=[-30,0,30].map(y=>({dataset:{yaw:String(y)},attrs:{},setAttribute(n,v){this.attrs[n]=v}}));els.set(id,obj)}return els.get(id)};
  const click=(id,dataset)=>el(id).listeners.click({target:{closest(){return{dataset}}}});
  globalThis.document={getElementById:el,addEventListener(){},hidden:false};
  let lastSource,lastPanner,listener;
