@@ -8,3 +8,6 @@
 GitHub Pagesで index.html を開き、ステレオヘッドホンを接続。ローカルでは `python -m http.server 8000` を起動して http://localhost:8000/ を開く。端末でモノラルモード・別途の空間音響補正を止め、小さい音量から試す。
 ## テスト
 `node --test *.test.mjs`、`node --check game.mjs`。音の知覚はユーザー本人の聴取による確認が必要。
+
+### v0.3 耳モデル
+ブラウザ標準のほかにHUTUBS実測3種を選択可能。同一の音で練習し、好みのモデルを選ぶ。計測位置の最近傍を用いるため上級の連続位置は近似。詳細とライセンスは [THIRD_PARTY_HRTF.md](THIRD_PARTY_HRTF.md)。

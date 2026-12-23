@@ -1,17 +1,19 @@
 import {MAX_R,MAX_Y,RING,ROUNDS,clamp,azimuth,polar,randomTarget,topPick,heightPick,score,formatDirection} from "./core.mjs";
 import {setListenerYaw,spatialGraph} from "./audio.mjs";
-const $=id=>document.getElementById(id);let context,master,buffer,active=null,serial=0,mode="easy",target=null,guessTop=null,guessY=null,history=[],plays=0,answered=false,round=0,playing=false,yaw=0;
+import {loadProfile, measuredGraph} from "./hrtf.mjs";
+const $=id=>document.getElementById(id);let context,master,buffer,active=null,serial=0,mode="easy",target=null,guessTop=null,guessY=null,history=[],plays=0,answered=false,round=0,playing=false,yaw=0,activeSpatial=null;
 const practice={left:{x:-2.8,y:0,z:0},right:{x:2.8,y:0,z:0},front:{x:0,y:0,z:-2.8},back:{x:0,y:0,z:2.8},up:{x:0,y:1.65,z:-2.8},down:{x:0,y:-1.65,z:-2.8}};
 function turnHead(deg,immediate=false){
  yaw=Math.max(-30,Math.min(30,deg));
  if(context)setListenerYaw(context,yaw,immediate);
+ if(activeSpatial?.setYaw)activeSpatial.setYaw(yaw);
  for(const id of ["setupYaw","gameYaw"]){
  for(const b of $(id).querySelectorAll("button"))b.setAttribute("aria-pressed",String(Number(b.dataset.yaw)===yaw));
  }
  $("headArrow").setAttribute("transform","rotate("+yaw+" 160 160)");
  $("setupArrow").setAttribute("transform","rotate("+yaw+" 20 20)");
 }
-function stopAudio(){serial++;const wasPlaying=playing;if(active){try{active.stop()}catch{}active=null}playing=false;setReplay();if(wasPlaying&&!$("game").hidden)$("gameStatus").textContent=answered?"正解を2つの図で確認しましょう。":"音声を停止しました。聞き直せます。"}
+function stopAudio(){serial++;const wasPlaying=playing;if(active){try{active.stop()}catch{}active=null}activeSpatial=null;playing=false;setReplay();if(wasPlaying&&!$("game").hidden)$("gameStatus").textContent=answered?"正解を2つの図で確認しましょう。":"音声を停止しました。聞き直せます。"}
 function setReplay(){ $("playIcon").textContent=playing?"●":"▶";$("playLabel").textContent=playing?"再生中・押すと停止":answered?"正解の音を聞き直す":"音を鳴らす"; }
 async function ensureAudio(){
  if(!context){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("このブラウザはWeb Audioに対応していません");
@@ -34,9 +36,11 @@ function makeSample(ctx){
 async function playAt(p,game=false){
  stopAudio();const token=serial;
  try{await ensureAudio();if(token!==serial)return;
- const {source,panner,filter}=spatialGraph(context,buffer,master,p,$("soundMode").value);
- active=source;playing=true;setReplay();
- source.onended=()=>{try{source.disconnect();filter.disconnect();panner.disconnect()}catch{}if(active===source){active=null;playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=game?"再生終了。聞き直しできます。":"練習音の再生終了。"}};
+ const model=$("hrtfModel").value;let data;
+ if(model!=="standard"){$(game?"gameStatus":"audioStatus").textContent="耳モデルを読み込み中…";data=await loadProfile(model);if(token!==serial)return;}
+ const {source,panner,filter}=model==="standard"?spatialGraph(context,buffer,master,p,$("soundMode").value):measuredGraph(context,buffer,master,p,$("soundMode").value,data,yaw);
+ active=source;activeSpatial=panner;playing=true;setReplay();
+ source.onended=()=>{try{source.disconnect();filter.disconnect();panner.disconnect()}catch{}if(active===source){active=null;activeSpatial=null;playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=game?"再生終了。聞き直しできます。":"練習音の再生終了。"}};
  source.start(0,0,buffer.duration*2);if(game){plays++;$("plays").textContent=plays;$("gameStatus").textContent="HRTFステレオ音声を再生中";}else $("audioStatus").textContent="練習音を再生しました";
  }catch(err){if(token===serial){playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=err.message||"音声を再生できません";}}
 }
@@ -63,7 +67,7 @@ function nextRound(){
 }
 async function start(){
  try{await ensureAudio()}catch(e){$("audioStatus").textContent=e.message;return}
- mode=$("mode").value;history=[];round=0;$("total").textContent="0";$("setup").hidden=true;$("summary").hidden=true;$("game").hidden=false;$("guideRing").style.display=mode==="easy"?"":"none";
+ mode=$("mode").value;$("gameModel").textContent=$("hrtfModel").selectedOptions[0]?.textContent||$("hrtfModel").value;history=[];round=0;$("total").textContent="0";$("setup").hidden=true;$("summary").hidden=true;$("game").hidden=false;$("guideRing").style.display=mode==="easy"?"":"none";
  $("directionKeys").hidden=mode!=="easy";$("heightKeys").hidden=mode!=="easy";nextRound();$("game").scrollIntoView({block:"start"});await playAt(target,true);
 }
 function submit(){
@@ -87,6 +91,7 @@ function reset(){stopAudio();turnHead(0,true);target=null;answered=false;$("game
 function syncVolume(value){$("volume").value=value;$("gameVolume").value=value;$("volLabel").textContent=value+"%";$("gameVolLabel").textContent=value+"%";if(master)master.gain.setTargetAtTime(Number(value)/100,context.currentTime,.025)}
 for(const id of ["setupYaw","gameYaw"])$(id).addEventListener("click",e=>{const b=e.target.closest("button[data-yaw]");if(b)turnHead(Number(b.dataset.yaw))});
 $("soundMode").addEventListener("change",stopAudio);
+$("hrtfModel").addEventListener("change",()=>{stopAudio();$("audioStatus").textContent="同じ方向の練習音で聞き比べてください。"});
 $("volume").addEventListener("input",e=>syncVolume(e.target.value));$("gameVolume").addEventListener("input",e=>syncVolume(e.target.value));
 $("practice").addEventListener("click",e=>{const b=e.target.closest("button[data-dir]");if(b)playAt(practice[b.dataset.dir])});
 $("start").addEventListener("click",start);$("replay").addEventListener("click",()=>{if(playing)stopAudio();else if(target)playAt(target,true)});
