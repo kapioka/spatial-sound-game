@@ -1,6 +1,16 @@
 import {MAX_R,MAX_Y,RING,ROUNDS,clamp,azimuth,polar,randomTarget,topPick,heightPick,score,formatDirection} from "./core.mjs";
-const $=id=>document.getElementById(id);let context,master,buffer,active=null,serial=0,mode="easy",target=null,guessTop=null,guessY=null,history=[],plays=0,answered=false,round=0,playing=false;
-const practice={left:{x:-2.8,y:0,z:0},right:{x:2.8,y:0,z:0},front:{x:0,y:0,z:-2.8},back:{x:0,y:0,z:2.8},up:{x:0,y:2,z:-2.3},down:{x:0,y:-2,z:-2.3}};
+import {setListenerYaw,spatialGraph} from "./audio.mjs";
+const $=id=>document.getElementById(id);let context,master,buffer,active=null,serial=0,mode="easy",target=null,guessTop=null,guessY=null,history=[],plays=0,answered=false,round=0,playing=false,yaw=0;
+const practice={left:{x:-2.8,y:0,z:0},right:{x:2.8,y:0,z:0},front:{x:0,y:0,z:-2.8},back:{x:0,y:0,z:2.8},up:{x:0,y:1.65,z:-2.8},down:{x:0,y:-1.65,z:-2.8}};
+function turnHead(deg,immediate=false){
+ yaw=Math.max(-30,Math.min(30,deg));
+ if(context)setListenerYaw(context,yaw,immediate);
+ for(const id of ["setupYaw","gameYaw"]){
+ for(const b of $(id).querySelectorAll("button"))b.setAttribute("aria-pressed",String(Number(b.dataset.yaw)===yaw));
+ }
+ $("headArrow").setAttribute("transform","rotate("+yaw+" 160 160)");
+ $("setupArrow").setAttribute("transform","rotate("+yaw+" 20 20)");
+}
 function stopAudio(){serial++;const wasPlaying=playing;if(active){try{active.stop()}catch{}active=null}playing=false;setReplay();if(wasPlaying&&!$("game").hidden)$("gameStatus").textContent=answered?"正解を2つの図で確認しましょう。":"音声を停止しました。聞き直せます。"}
 function setReplay(){ $("playIcon").textContent=playing?"●":"▶";$("playLabel").textContent=playing?"再生中・押すと停止":answered?"正解の音を聞き直す":"音を鳴らす"; }
 async function ensureAudio(){
@@ -8,7 +18,7 @@ async function ensureAudio(){
  context=new C();master=context.createGain();master.gain.value=Number($("volume").value)/100;master.connect(context.destination);
  const l=context.listener; if(l.positionX){l.positionX.value=0;l.positionY.value=0;l.positionZ.value=0;l.forwardX.value=0;l.forwardY.value=0;l.forwardZ.value=-1;l.upX.value=0;l.upY.value=1;l.upZ.value=0}
  else{l.setPosition(0,0,0);l.setOrientation(0,0,-1,0,1,0)}
- buffer=makeSample(context);
+ setListenerYaw(context,yaw,true);buffer=makeSample(context);
  }
  if(context.state!=="running")await context.resume();if(context.state!=="running")throw new Error("音声を開始できません。端末の音声設定を確認してください");
 }
@@ -24,14 +34,10 @@ function makeSample(ctx){
 async function playAt(p,game=false){
  stopAudio();const token=serial;
  try{await ensureAudio();if(token!==serial)return;
- const source=context.createBufferSource(),panner=context.createPanner(),filter=context.createBiquadFilter();
- panner.panningModel="HRTF";panner.distanceModel="inverse";panner.refDistance=1.2;panner.maxDistance=MAX_R+MAX_Y;panner.rolloffFactor=1;
- if(panner.panningModel!=="HRTF")throw Error("HRTF立体音響が利用できません");
- if(panner.positionX){panner.positionX.value=p.x;panner.positionY.value=p.y;panner.positionZ.value=p.z;}else panner.setPosition(p.x,p.y,p.z);
- filter.type="highpass";filter.frequency.value=280;source.buffer=buffer;source.connect(filter);filter.connect(panner);panner.connect(master);
+ const {source,panner,filter}=spatialGraph(context,buffer,master,p,$("soundMode").value);
  active=source;playing=true;setReplay();
  source.onended=()=>{try{source.disconnect();filter.disconnect();panner.disconnect()}catch{}if(active===source){active=null;playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=game?"再生終了。聞き直しできます。":"練習音の再生終了。"}};
- source.start();if(game){plays++;$("plays").textContent=plays;$("gameStatus").textContent="HRTFステレオ音声を再生中";}else $("audioStatus").textContent="練習音を再生しました";
+ source.start(0,0,buffer.duration*2);if(game){plays++;$("plays").textContent=plays;$("gameStatus").textContent="HRTFステレオ音声を再生中";}else $("audioStatus").textContent="練習音を再生しました";
  }catch(err){if(token===serial){playing=false;setReplay();$(game?"gameStatus":"audioStatus").textContent=err.message||"音声を再生できません";}}
 }
 function svgPos(x,z){return {cx:160+27*x,cy:160+27*z}}
@@ -50,7 +56,7 @@ function renderGuess(){
 }
 function setGameControls(disabled){for(const b of [...$("directionKeys").querySelectorAll("button"),...$("heightKeys").querySelectorAll("button")])b.disabled=disabled}
 function nextRound(){
- stopAudio();round++;target=randomTarget(mode);guessTop=null;guessY=null;answered=false;plays=0;
+ stopAudio();turnHead(0,true);round++;target=randomTarget(mode);guessTop=null;guessY=null;answered=false;plays=0;
  $("round").textContent=round+" / "+ROUNDS;$("plays").textContent="0";$("feedback").hidden=true;$("replay").disabled=false;$("submit").hidden=false;
  $("topAnswer").innerHTML="";$("sideAnswer").innerHTML="";$("gameStatus").textContent="再生ボタンで音を聞いてください";
  setGameControls(false);renderGuess();
@@ -77,8 +83,10 @@ function finish(){
  $("history").innerHTML=history.map((s,i)=>'<div class="historyRow"><span>第'+(i+1)+'問</span><div class="historyBar"><div style="width:'+s.points+'%"></div></div><strong>'+s.points+'点</strong></div>').join("");
  $("summary").scrollIntoView({block:"start"});
 }
-function reset(){stopAudio();target=null;answered=false;$("game").hidden=true;$("summary").hidden=true;$("setup").hidden=false;$("setup").scrollIntoView({block:"start"});}
+function reset(){stopAudio();turnHead(0,true);target=null;answered=false;$("game").hidden=true;$("summary").hidden=true;$("setup").hidden=false;$("setup").scrollIntoView({block:"start"});}
 function syncVolume(value){$("volume").value=value;$("gameVolume").value=value;$("volLabel").textContent=value+"%";$("gameVolLabel").textContent=value+"%";if(master)master.gain.setTargetAtTime(Number(value)/100,context.currentTime,.025)}
+for(const id of ["setupYaw","gameYaw"])$(id).addEventListener("click",e=>{const b=e.target.closest("button[data-yaw]");if(b)turnHead(Number(b.dataset.yaw))});
+$("soundMode").addEventListener("change",stopAudio);
 $("volume").addEventListener("input",e=>syncVolume(e.target.value));$("gameVolume").addEventListener("input",e=>syncVolume(e.target.value));
 $("practice").addEventListener("click",e=>{const b=e.target.closest("button[data-dir]");if(b)playAt(practice[b.dataset.dir])});
 $("start").addEventListener("click",start);$("replay").addEventListener("click",()=>{if(playing)stopAudio();else if(target)playAt(target,true)});
